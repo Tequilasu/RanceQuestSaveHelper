@@ -1,0 +1,11 @@
+/dist/
+*.exe
+*.zip
+*.ain
+*.ain.bak
+*.ASD
+*.asd
+*.native
+*.delta
+*.log
+/SaveData/

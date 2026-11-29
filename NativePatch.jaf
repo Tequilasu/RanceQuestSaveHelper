@@ -1,0 +1,286 @@
+bool セーブ番号_確認(int nSaveNo)
+{
+    return nSaveNo == 1 || nSaveNo == 20 || nSaveNo == 920 || nSaveNo == 999 ||
+        (nSaveNo >= 601 && nSaveNo <= 660);
+}
+
+bool システムメニュー_有効確認(int nMode, int nID)
+{
+    switch (nID) {
+    case 910001:
+        return true;
+    case 910002:
+        return nMode != 30 && (RQSlotsExist() || 自動セーブファイル_あり());
+    case 910009:
+        return nMode == 20;
+    case 910012:
+    case 910013:
+        return (nMode >= 10 && nMode <= 14) || nMode == 40;
+    case 910091:
+        return nMode != 40;
+    case 910015:
+        return nMode != 15 && nMode != 30 && nMode != 40;
+    case 910014:
+        return nMode != 15 && nMode != 30;
+    case 910011:
+    case 910092:
+    case 910099:
+        return true;
+    default:
+        return false;
+    }
+}
+
+void T_SystemMenu::create(int nZ, int nMode)
+{
+    this.delete();
+    this.m_spBase.setCg(10051);
+    this.m_spBase.setZ(nZ);
+    this.m_sButton.create();
+    this.createButton(910002, "");
+    this.createButton(910012, "");
+    this.createButton(910013, "");
+    this.createButton(910091, "");
+    this.createButton(910092, "");
+    this.createButton(910014, "");
+    this.createButton(910011, "");
+    this.createButton(910015, "");
+    this.createButton(910001, "");
+    this.m_sButton.setZ(nZ + 10);
+    this.m_sInputKey.create(0, this.m_sButton);
+    this.m_sInputKey.setDeactiveSkip(true);
+    this.m_nMode = nMode;
+}
+
+bool RQSlotComplete(int nSaveNo)
+{
+    return セーブ_ファイルあり(nSaveNo) &&
+        system.ExistSaveFile(セーブ_データファイル名(nSaveNo)) != 0 &&
+        system.ExistSaveFile(セーブ_情報ファイル名(nSaveNo)) != 0;
+}
+
+bool RQSlotsExist()
+{
+    for (int slot = 601; slot <= 620; slot++) {
+        if (RQSlotComplete(slot)) return true;
+    }
+    return false;
+}
+
+int T_Select::setCursor(int nID)
+{
+    // Only the added slot dialogs pass these values. Keep the original behavior elsewhere.
+    if (nID == -600001 || nID == -600002) {
+        if (キー優先()) {
+            int selected = nID == -600002 ? 2 : 選択データ_先頭ＩＤ();
+            this.resetSelect();
+            this.setSelect(selected, true);
+            return selected;
+        }
+        return 0;
+    }
+    if (nID <= 0) {
+        nID = 選択データ_先頭ＩＤ();
+        T_Rect rcSelect;
+        this.m_sButton.getButtonSelectArea(nID, rcSelect);
+        マウス_位置設定(rcSelect.m_nEx + 1, rcSelect.m_nEy + 1, true);
+        return 0;
+    }
+    if (キー優先()) {
+        this.resetSelect();
+        this.setSelect(nID, true);
+    } else {
+        this.m_sButton.setButtonCursor(nID);
+    }
+    return nID;
+}
+
+void RQNotify(string message)
+{
+    選択_テキスト追加(message, -1, -1, -1);
+    選択_区切り追加();
+    選択_項目追加(1, "RQSV_UI_OK", -1, -1, -1, "", -1);
+    選択_カーソル設定(-600001);
+    選択_実行(false, 0, 0, false);
+}
+
+bool RQConfirmOverwrite()
+{
+    選択_テキスト追加("RQSV_UI_REPLACE", -1, -1, -1);
+    選択_区切り追加();
+    選択_項目追加(1, "RQSV_UI_OK", -1, -1, -1, "", -1);
+    選択_項目追加(2, "RQSV_UI_BACK", -1, -1, -1, "", -1);
+    選択_カーソル設定(-600002);
+    return 選択_実行(true, 0, 0, false) == 1;
+}
+
+bool RQCopySlot(int destination, int source)
+{
+    return system.CopySaveFile(セーブ_ファイル名(destination), セーブ_ファイル名(source)) != 0 &&
+        system.CopySaveFile(セーブ_データファイル名(destination), セーブ_データファイル名(source)) != 0 &&
+        system.CopySaveFile(セーブ_情報ファイル名(destination), セーブ_情報ファイル名(source)) != 0;
+}
+
+void RQClearSlot(int slot)
+{
+    system.DeleteSaveFile(セーブ_ファイル名(slot));
+    system.DeleteSaveFile(セーブ_データファイル名(slot));
+    system.DeleteSaveFile(セーブ_情報ファイル名(slot));
+}
+
+bool RQWriteSlot(int slot, int mode)
+{
+    int previous = slot + 20;
+    int staged = slot + 40;
+    RQClearSlot(staged);
+    if (!セーブファイル_保存(staged, mode, "") || !RQSlotComplete(staged)) return false;
+    bool occupied = RQSlotComplete(slot);
+    if (occupied && !RQCopySlot(previous, slot)) return false;
+    if (!RQCopySlot(slot, staged)) {
+        if (occupied) RQCopySlot(slot, previous);
+        else RQClearSlot(slot);
+        return false;
+    }
+    RQClearSlot(staged);
+    return true;
+}
+
+int RQChooseSlot(bool loading)
+{
+    int page = 0;
+    while (true) {
+        int count = 0;
+        int first = page * 5;
+        if (loading) {
+            選択_テキスト追加("RQSV_UI_LOAD", -1, -1, -1);
+        } else {
+            選択_テキスト追加("RQSV_UI_SAVE" + "  %d/4" % (page + 1), -1, -1, -1);
+        }
+        選択_区切り追加();
+        for (int slot = 601; slot <= 620; slot++) {
+            bool full = RQSlotComplete(slot);
+            if (!loading || full) {
+                if (count >= first && count < first + 5) {
+                    string caption = "%02d    " % (slot - 600);
+                    if (full) {
+                        T_SaveInfo info;
+                        if (info.load(slot)) {
+                            caption += info.getDateText() + "  " + info.getTimeText();
+                            if (info.getMode() == 9) caption += "  RQSV_UI_QUEST";
+                        } else {
+                            caption += "RQSV_UI_SAVED";
+                        }
+                    } else {
+                        caption += "RQSV_UI_EMPTY";
+                    }
+                    選択_項目追加(slot, caption, -1, -1, -1, "", -1);
+                }
+                count++;
+            }
+        }
+        if (loading && 自動セーブファイル_あり()) {
+            選択_項目追加(20, "RQSV_UI_AUTO", -1, -1, -1, "", -1);
+        }
+        選択_区切り追加();
+        if (page > 0) 選択_項目追加(31, "RQSV_UI_PREV", -1, -1, -1, "", -1);
+        if (count > first + 5) 選択_項目追加(32, "RQSV_UI_NEXT", -1, -1, -1, "", -1);
+        if (!loading && システムバー_モード() == 20 && クエスト_攻略中()) {
+            選択_項目追加(34, "RQSV_UI_SUSPEND", -1, -1, -1, "", -1);
+        }
+        選択_項目追加(33, "RQSV_UI_BACK", -1, -1, -1, "", -1);
+
+        選択_カーソル設定(-600001);
+        int selected = 選択_実行(true, 0, 0, false);
+        if (selected == 31) page--;
+        else if (selected == 32) page++;
+        else if (selected == 20 || selected == 34 || (selected >= 601 && selected <= 620)) return selected;
+        else return 0;
+    }
+}
+
+void システムメニュー_セーブ()
+{
+    int slot = RQChooseSlot(false);
+    if (slot <= 0) return;
+    if (slot == 34) {
+        システムメニュー_中断();
+        return;
+    }
+    int mode = システムバー_モード();
+    if (mode == 30 || 回想モード_実行中()) {
+        RQNotify("RQSV_UI_UNSAFE");
+        return;
+    }
+    if (RQSlotComplete(slot) && !RQConfirmOverwrite()) return;
+    bool quest = クエスト_攻略中();
+    if (quest) {
+        if (!マップ_退避()) {
+            RQNotify("RQSV_UI_UNSAFE");
+            return;
+        }
+    } else {
+        マップ_退避クリア();
+    }
+    ＥＶバックアップ();
+    Ｔセーブ直前処理();
+    bool saved = RQWriteSlot(slot, quest ? 9 : 1);
+    if (quest) マップ_退避クリア();
+    if (saved) RQNotify("RQSV_UI_DONE");
+    else RQNotify("RQSV_UI_ERROR");
+}
+
+void システムメニュー_ロード()
+{
+    int slot = RQChooseSlot(true);
+    if (slot <= 0) return;
+    if (slot != 20 && !RQSlotComplete(slot)) return;
+    _システムメニュー_ロード前();
+    if (slot == 20) {
+        if (自動セーブ_ロード()) jump ゲーム_メイン;
+        return;
+    }
+    if (!セーブファイル_読込("RANCE8MAGNUM", slot, true)) return;
+    ＥＶ復元();
+    if (マップ_退避中()) {
+        Ｔロード直後処理(1);
+        if (マップ制御_復元()) {
+            効果音_ロード();
+            jump ゲーム_マップ;
+        }
+    }
+    Ｔロード直後処理(0);
+    bool old = ビュー状態保存モード_ＯＮ();
+    効果音_ロード();
+    _黒画面(1, 550);
+    画面_クリア(true, true);
+    if (!old) ビュー状態保存モード_ＯＦＦ();
+    jump ゲーム_メイン;
+}
+
+void タイトル_実行(bool bDebug)
+{
+    NET_Initialize();
+    if (system.ExistSaveFile("rqs-boot-normal.flag") != 0) {
+        system.DeleteSaveFile("rqs-boot-normal.flag");
+        Ｄ３Ｄモード_ＯＮ();
+        ３Ｄ設定_レベル取得();
+        if (自動セーブファイル_あり() && 自動セーブ_ロード()) jump ゲーム_メイン;
+    } else if (system.ExistSaveFile("rqs-boot-interrupt.flag") != 0) {
+        system.DeleteSaveFile("rqs-boot-interrupt.flag");
+        タイトル_再開();
+    }
+    アリスロゴ();
+    タイトル_警告();
+    while (true) {
+        switch (タイトル画面()) {
+        case 1:
+            タイトル_ロード();
+            break;
+        case 2:
+            タイトル_再開();
+            break;
+        default:
+            break;
+        }
+    }
+}
