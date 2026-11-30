@@ -16,7 +16,7 @@ namespace RanceQuestSaveHelper
         [STAThread]
         private static void Main(string[] args)
         {
-            bool watch = Array.IndexOf(args, "--watch") >= 0;
+            bool watch = args.Length > 0 && args[0] == "--watch";
             using (var wake = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\RanceQuestSaveHelper.Open"))
             using (var single = new Mutex(false, @"Local\RanceQuestSaveHelper.Instance"))
             using (var stop = new EventWaitHandle(false, EventResetMode.AutoReset, InstallPaths.StopEvent))
@@ -29,7 +29,8 @@ namespace RanceQuestSaveHelper
                 {
                     Application.EnableVisualStyles();
                     Application.SetCompatibleTextRenderingDefault(false);
-                    var paths = new InstallPaths(File.ReadAllText(InstallPaths.Config).Trim());
+                    string gameDirectory = watch && args.Length == 2 ? args[1] : File.ReadAllText(InstallPaths.Config).Trim();
+                    var paths = new InstallPaths(gameDirectory);
                     var store = new SaveStore(root, paths.LiveSave, SavePrefix);
                     string importError = null;
                     try
@@ -38,7 +39,7 @@ namespace RanceQuestSaveHelper
                         if (File.Exists(Path.Combine(paths.Directory, InstallPaths.MarkerName))) store.EnableNative();
                     }
                     catch (Exception ex) { importError = "旧槽位导入失败。" + ex.Message; }
-                    using (var app = new HelperContext(store, new Game(paths.GameExe), wake, !watch, importError, stop))
+                    using (var app = new HelperContext(store, new Game(paths.GameExe), wake, !watch, importError, stop, watch))
                         Application.Run(app);
                 }
                 catch (Exception ex)
@@ -85,6 +86,7 @@ namespace RanceQuestSaveHelper
                         if (found.Window == IntPtr.Zero || Native.OwnerId(Native.GetForegroundWindow()) == process.Id)
                         {
                             found.Id = process.Id;
+                            found.StartedTicks = process.StartTime.ToUniversalTime().Ticks;
                             found.Window = process.MainWindowHandle;
                         }
                     }
@@ -131,6 +133,7 @@ namespace RanceQuestSaveHelper
     internal struct GameState
     {
         public int Id;
+        public long StartedTicks;
         public IntPtr Window;
         public bool Running;
     }

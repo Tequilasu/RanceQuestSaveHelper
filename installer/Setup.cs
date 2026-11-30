@@ -12,7 +12,7 @@ namespace RanceQuestSaveHelper
 {
     internal sealed class Setup : Form
     {
-        internal const string Version = "1.1.0";
+        internal const string Version = "1.2.0";
         private readonly Label path;
         private readonly Label status;
         private readonly Button install;
@@ -82,14 +82,16 @@ namespace RanceQuestSaveHelper
             try
             {
                 var paths = new InstallPaths(selected);
-                if (new Game(paths.GameExe).State().Running)
+                if (new Game(paths.EntryExe).State().Running || new Game(paths.SavedEngine).State().Running)
                     throw new IOException("游戏正在运行。退出游戏后再安装或恢复。");
 
+                GameEntry.Validate(paths);
                 bool registered = IsRegistered(paths);
                 if (vanilla)
                 {
                     if (registered) StopWatcher();
                     GamePatch.Restore(paths);
+                    GameEntry.Restore(paths);
                     if (registered) Unregister();
                     status.Text = "已恢复原版。各槽位的存档文件仍在。";
                 }
@@ -98,7 +100,8 @@ namespace RanceQuestSaveHelper
                     StopWatcher();
                     using (var delta = Resource("native-delta")) GamePatch.Apply(paths, delta);
                     Register(paths);
-                    status.Text = "安装完成。打开游戏，在左下角系统菜单选择 SAVE / LOAD。";
+                    GameEntry.Install(paths, ResourceBytes("game-launcher"));
+                    status.Text = "安装完成。照常启动游戏，助手会随游戏打开。";
                 }
                 status.ForeColor = SavePanel.Mint;
             }
@@ -140,16 +143,10 @@ namespace RanceQuestSaveHelper
         private static void Register(InstallPaths paths)
         {
             Directory.CreateDirectory(InstallPaths.HelperDirectory);
-            using (var helper = Resource("save-helper"))
-            using (var bytes = new MemoryStream())
-            {
-                helper.CopyTo(bytes);
-                GamePatch.AtomicWrite(InstalledHelper, bytes.ToArray());
-            }
+            GamePatch.AtomicWrite(InstalledHelper, ResourceBytes("save-helper"));
             GamePatch.AtomicWrite(InstallPaths.Config, Encoding.UTF8.GetBytes(paths.Directory));
+            UpdateShortcut(Environment.SpecialFolder.Startup, "--watch", true, null);
             UpdateShortcut(Environment.SpecialFolder.DesktopDirectory, "", false, paths);
-            UpdateShortcut(Environment.SpecialFolder.Startup, "--watch", false, paths);
-            using (Process.Start(new ProcessStartInfo(InstalledHelper, "--watch") { UseShellExecute = false })) { }
         }
 
         private static void Unregister()
@@ -194,6 +191,16 @@ namespace RanceQuestSaveHelper
             Stream content = Assembly.GetExecutingAssembly().GetManifestResourceStream(name);
             if (content == null) throw new IOException("安装器文件不完整。");
             return content;
+        }
+
+        private static byte[] ResourceBytes(string name)
+        {
+            using (var content = Resource(name))
+            using (var buffer = new MemoryStream())
+            {
+                content.CopyTo(buffer);
+                return buffer.ToArray();
+            }
         }
 
         private T Put<T>(T control, int x, int y, int width, int height) where T : Control

@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Threading;
 using System.Windows.Forms;
@@ -14,6 +15,7 @@ namespace RanceQuestSaveHelper
         private readonly Game game;
         private readonly EventWaitHandle wake;
         private readonly EventWaitHandle stop;
+        private readonly bool launchedWithGame;
         private readonly SavePanel panel;
         private readonly Timer timer;
         private readonly NotifyIcon tray;
@@ -32,16 +34,25 @@ namespace RanceQuestSaveHelper
         private DateTime closeDeadline;
         private GameState requestedClose;
         private bool acceptedClose;
+        private readonly string hiddenSessionPath = Path.Combine(InstallPaths.HelperDirectory, "hidden-game-session.txt");
+        private string hiddenSession;
+        private DateTime waitForGameUntil = DateTime.UtcNow.AddSeconds(8);
         private int ticks;
 
-        public HelperContext(SaveStore store, Game game, EventWaitHandle wake, bool show, string importError, EventWaitHandle stop = null)
+        public HelperContext(SaveStore store, Game game, EventWaitHandle wake, bool show, string importError,
+            EventWaitHandle stop = null, bool launchedWithGame = false)
         {
             this.store = store;
             this.game = game;
             this.wake = wake;
             this.stop = stop;
+            this.launchedWithGame = launchedWithGame;
+            try { if (File.Exists(hiddenSessionPath)) hiddenSession = File.ReadAllText(hiddenSessionPath); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
             panel = new SavePanel();
             panel.Toggle.Click += delegate { if (expanded) Collapse(); else Open(); };
+            panel.HideThisSession.Click += delegate { HideForSession(); };
             panel.Launch.Click += delegate { Run(Launch); };
             panel.Undo.Click += delegate { Run(Undo); };
             panel.SelectionChanged += delegate { Refresh(); };
@@ -93,10 +104,13 @@ namespace RanceQuestSaveHelper
             }
             if (current.Running && !observed.Running && afterClose == null)
             {
+                bool wasHidden = HiddenFor(current);
                 DateTime? finished = ReadInterruptDate();
-                bool interrupted = finished.HasValue && finished != interruptAtStart;
-                keepOpen = expanded || interrupted;
+                bool interrupted = !wasHidden && finished.HasValue && finished != interruptAtStart;
+                keepOpen = interrupted || (!launchedWithGame && expanded);
                 expanded = keepOpen;
+                hiddenSession = null;
+                waitForGameUntil = DateTime.UtcNow;
                 if (interrupted)
                 {
                     panel.ShowMode(false, SaveKind.Interrupt);
@@ -125,7 +139,12 @@ namespace RanceQuestSaveHelper
 
             int interval = current.Running || afterClose != null ? 220 : 700;
             if (timer.Interval != interval) timer.Interval = interval;
-            if (wake.WaitOne(0)) { Open(); return; }
+            if (wake.WaitOne(0)) Open();
+            if (launchedWithGame && !current.Running && !keepOpen && afterClose == null && DateTime.UtcNow >= waitForGameUntil)
+            {
+                ExitThread();
+                return;
+            }
             SyncWindow(false);
             if (panel.Visible && expanded && ticks++ % 3 == 0) Refresh();
         }
@@ -133,11 +152,34 @@ namespace RanceQuestSaveHelper
         private void Open(bool? load = null)
         {
             current = game.State();
+            if (HiddenFor(current)) return;
             expanded = true;
             keepOpen = Native.OwnerId(Native.GetForegroundWindow()) != current.Id || !current.Running;
             if (load.HasValue) panel.ShowMode(load.Value, null);
             Refresh();
             SyncWindow(true);
+        }
+
+        private bool HiddenFor(GameState state)
+        {
+            return hiddenSession != null && state.Running && (state.Id == 0 || SessionKey(state) == hiddenSession);
+        }
+
+        private static string SessionKey(GameState state)
+        {
+            return state.Id.ToString(CultureInfo.InvariantCulture) + ":" +
+                state.StartedTicks.ToString(CultureInfo.InvariantCulture);
+        }
+
+        private void HideForSession()
+        {
+            current = game.State();
+            if (current.Id == 0) return;
+            hiddenSession = SessionKey(current);
+            try { File.WriteAllText(hiddenSessionPath, hiddenSession); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            Collapse();
         }
 
         private void Collapse()
@@ -167,6 +209,11 @@ namespace RanceQuestSaveHelper
 
         private void SyncWindow(bool activate)
         {
+            if (HiddenFor(current))
+            {
+                if (panel.Visible) panel.Hide();
+                return;
+            }
             int foreground = Native.OwnerId(Native.GetForegroundWindow());
             Native.Rect target;
             bool attached = current.Window != IntPtr.Zero && Native.IsWindowVisible(current.Window) &&
@@ -221,6 +268,7 @@ namespace RanceQuestSaveHelper
                 var interrupt = store.LiveDate(SaveKind.Interrupt);
                 panel.State.Text = busy ? "正在切换存档" : current.Running ? "游戏运行中" : "游戏已退出";
                 panel.State.ForeColor = current.Running ? SavePanel.Mint : SavePanel.Secondary;
+                panel.HideThisSession.Enabled = current.Id != 0 && !busy;
                 panel.Source.Text = "普通档  " + Compact(ordinary) + "     中断档  " + Compact(interrupt);
                 bool sourceReady = panel.Kind == SaveKind.Normal ? ordinary.HasValue : interrupt.HasValue;
                 int shown = 0;
@@ -324,7 +372,12 @@ namespace RanceQuestSaveHelper
         {
             if (store.NeedsRecovery) throw new IOException("请先回滚未完成的读档。");
             game.Launch();
-            if (!current.Running) interruptAtStart = ReadInterruptDate();
+            if (!current.Running)
+            {
+                dockedOffset = null;
+                interruptAtStart = ReadInterruptDate();
+                waitForGameUntil = DateTime.UtcNow.AddSeconds(8);
+            }
             Collapse();
         }
 

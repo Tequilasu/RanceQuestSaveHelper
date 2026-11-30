@@ -8,6 +8,7 @@ namespace RanceQuestSaveHelper
     internal sealed class InstallPaths
     {
         public const string ExeName = "RanceQuest.exe";
+        public const string EngineName = "RanceQuest-original.exe";
         public const string HelperExeName = "RanceQuestSaveHelper.exe";
         public const string MarkerName = "RanceQuestSaveHelper.native";
         public const string OriginalName = "RanceQuestSaveHelper-original.ain.bak";
@@ -18,7 +19,9 @@ namespace RanceQuestSaveHelper
         public static readonly string Config = Path.Combine(HelperDirectory, "game-path.txt");
 
         public readonly string Directory;
-        public readonly string GameExe;
+        public readonly string EntryExe;
+        public readonly string SavedEngine;
+        public string GameExe { get { return File.Exists(SavedEngine) ? SavedEngine : EntryExe; } }
         public readonly string Ain;
         public readonly string LiveSave;
 
@@ -27,7 +30,8 @@ namespace RanceQuestSaveHelper
             string absolute = Path.GetFullPath(directory);
             Directory = absolute.Length == Path.GetPathRoot(absolute).Length ? absolute :
                 absolute.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            GameExe = Path.Combine(Directory, ExeName);
+            EntryExe = Path.Combine(Directory, ExeName);
+            SavedEngine = Path.Combine(Directory, EngineName);
             string ini = Path.Combine(Directory, "AliceStart.ini");
             if (!File.Exists(GameExe) || !File.Exists(ini))
                 throw new IOException("请选择包含 RanceQuest.exe 和 AliceStart.ini 的游戏根目录。");

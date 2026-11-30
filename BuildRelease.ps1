@@ -9,6 +9,7 @@ $work = Join-Path ([IO.Path]::GetTempPath()) ('RqRelease-' + [Guid]::NewGuid().T
 New-Item -ItemType Directory -Path $dist, $work -Force | Out-Null
 $patched = Join-Path $work 'patched.ain'
 $delta = Join-Path $work 'native.delta'
+$launcher = Join-Path $work 'GameLaunch.exe'
 $helper = Join-Path $PSScriptRoot 'RanceQuestSaveHelper.exe'
 $setup = Join-Path $PSScriptRoot 'installer\Setup.cs'
 $version = [regex]::Match([IO.File]::ReadAllText($setup), 'const string Version = "([^"]+)"').Groups[1].Value
@@ -19,7 +20,8 @@ if (!$version) { throw 'Missing installer version.' }
 & node (Join-Path $PSScriptRoot 'MakeDelta.cjs') $InputAin $patched $delta
 if ($LASTEXITCODE -ne 0) { throw 'Could not assemble the native patch.' }
 
-$sources = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src'), (Join-Path $PSScriptRoot 'installer') -Filter '*.cs' |
+$helperSources = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -Filter '*.cs' | Select-Object -ExpandProperty FullName)
+$installerSources = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'installer') -Filter '*.cs' |
     Select-Object -ExpandProperty FullName)
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $manifest = Join-Path $PSScriptRoot 'src\app.manifest'
@@ -27,12 +29,15 @@ $name = "RanceQuestSaveHelper-$version"
 $exe = Join-Path $dist "$name-Setup.exe"
 $zip = Join-Path $dist "$name.zip"
 $readme = Join-Path $PSScriptRoot 'README.md'
+$launcherSource = Join-Path $PSScriptRoot 'launcher\GameLaunch.cs'
+& $compiler /nologo /target:winexe /platform:anycpu /main:RanceQuestSaveHelper.GameLaunch /optimize+ /codepage:65001 "/out:$launcher" "/win32manifest:$manifest" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll @helperSources $launcherSource
+if ($LASTEXITCODE -ne 0) { throw "Game launcher compiler exit code: $LASTEXITCODE" }
 $options = @(
     '/nologo', '/target:winexe', '/platform:anycpu', '/main:RanceQuestSaveHelper.Setup', '/optimize+', '/codepage:65001',
-    "/out:$exe", "/win32manifest:$manifest", "/resource:$delta,native-delta", "/resource:$helper,save-helper",
+    "/out:$exe", "/win32manifest:$manifest", "/resource:$delta,native-delta", "/resource:$helper,save-helper", "/resource:$launcher,game-launcher",
     '/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll', '/reference:Microsoft.CSharp.dll'
 )
-& $compiler @options @sources
+& $compiler @options @helperSources @installerSources
 if ($LASTEXITCODE -ne 0) { throw "Installer compiler exit code: $LASTEXITCODE" }
 
 Compress-Archive -LiteralPath $exe, $readme -DestinationPath $zip -Force

@@ -6,6 +6,7 @@
 *.ASD
 *.asd
 *.native
+*.launcher
 *.delta
 *.log
 /SaveData/

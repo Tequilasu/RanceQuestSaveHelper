@@ -22,6 +22,7 @@ namespace RanceQuestSaveHelper
         private Point dragOrigin;
         private Point windowOrigin;
         public readonly ActionButton Toggle;
+        public readonly ActionButton HideThisSession;
         public readonly ActionButton Launch;
         public readonly ActionButton Undo;
         public readonly ActionButton[] SlotButtons = new ActionButton[SaveStore.Slots.Length];
@@ -49,9 +50,11 @@ namespace RanceQuestSaveHelper
             StartPosition = FormStartPosition.Manual;
 
             content = Place(this, new Panel { BackColor = Surface }, 0, 0, 566, 488);
-            var title = Place(content, LabelFor("兰斯8 · 存读档", Ink, 15, true), 17, 12, 326, 32);
+            var title = Place(content, LabelFor("兰斯8 · 存读档", Ink, 15, true), 17, 12, 266, 32);
             title.Cursor = Cursors.SizeAll;
-            State = Place(content, LabelFor("", Secondary, 8.5F, true), 350, 17, 118, 24);
+            State = Place(content, LabelFor("", Secondary, 8.5F, true), 289, 17, 96, 24);
+            HideThisSession = Place(content, new ActionButton("本次隐藏"), 390, 15, 88, 30);
+            HideThisSession.AccessibleName = "本次游戏隐藏浮窗";
             Source = Place(content, LabelFor("", Secondary, 8.5F, false), 18, 49, 528, 20);
             saveTab = Place(content, new ActionButton("存档"), 18, 82, 73, 32);
             loadTab = Place(content, new ActionButton("读档"), 99, 82, 73, 32);
