@@ -55,7 +55,7 @@ namespace RanceQuestSaveHelper
             var title = Place(content, LabelFor("兰斯8 · 存读档", Ink, 15, true), 17, 12, 165, 32);
             title.Cursor = Cursors.SizeAll;
             State = Place(content, LabelFor("", Secondary, 8.5F, true), 186, 17, 77, 24);
-            Uninstall = Place(content, new ActionButton("卸载"), 266, 15, 54, 30);
+            Uninstall = Place(content, new ActionButton("卸载") { Destructive = true }, 266, 15, 54, 30);
             HideThisSession = Place(content, new ActionButton("本次隐藏"), 329, 15, 70, 30);
             HideThisSession.AccessibleName = "本次游戏隐藏浮窗";
             HidePermanently = Place(content, new ActionButton("永久隐藏"), 408, 15, 70, 30);
@@ -195,6 +195,7 @@ namespace RanceQuestSaveHelper
         private bool occupied;
         private string detail;
         public bool Accent;
+        public bool Destructive;
         public bool SlotTile;
         public bool SuppressClick;
 
@@ -232,10 +233,15 @@ namespace RanceQuestSaveHelper
         {
             e.Graphics.Clear(Parent.BackColor);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            Color fill = !Enabled ? SavePanel.Card : Accent
-                ? (pressed ? Color.FromArgb(114, 198, 163) : hovered ? Color.FromArgb(183, 242, 218) : SavePanel.Mint)
-                : (pressed ? Color.FromArgb(47, 56, 69) : hovered ? Color.FromArgb(64, 76, 91) : Color.FromArgb(43, 51, 63));
-            Color ink = !Enabled ? SavePanel.Secondary : Accent ? Color.FromArgb(20, 43, 34) : SavePanel.Ink;
+            Color fill;
+            if (!Enabled) fill = SavePanel.Card;
+            else if (Destructive)
+                fill = pressed ? Color.FromArgb(143, 30, 46) : hovered ? Color.FromArgb(188, 49, 68) : Color.FromArgb(178, 39, 57);
+            else if (Accent)
+                fill = pressed ? Color.FromArgb(114, 198, 163) : hovered ? Color.FromArgb(183, 242, 218) : SavePanel.Mint;
+            else
+                fill = pressed ? Color.FromArgb(47, 56, 69) : hovered ? Color.FromArgb(64, 76, 91) : Color.FromArgb(43, 51, 63);
+            Color ink = !Enabled ? SavePanel.Secondary : Accent && !Destructive ? Color.FromArgb(20, 43, 34) : SavePanel.Ink;
             using (var path = Geometry.Rounded(new Rectangle(0, 0, Width - 1, Height - 1), Math.Max(4, Height / 7)))
             using (var brush = new SolidBrush(fill)) e.Graphics.FillPath(brush, path);
             const TextFormatFlags centered = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;

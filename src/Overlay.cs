@@ -38,6 +38,7 @@ namespace RanceQuestSaveHelper
         private string hiddenSession;
         private bool permanentlyHidden;
         private bool showDialogOpen;
+        private bool disposed;
         private DateTime waitForGameUntil = DateTime.UtcNow.AddSeconds(8);
         private int ticks;
 
@@ -455,8 +456,9 @@ namespace RanceQuestSaveHelper
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing)
+            if (disposing && !disposed)
             {
+                disposed = true;
                 timer.Dispose();
                 tray.ContextMenuStrip.Dispose();
                 tray.Dispose();
