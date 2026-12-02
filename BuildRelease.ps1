@@ -15,7 +15,9 @@ $setup = Join-Path $PSScriptRoot 'installer\Setup.cs'
 $version = [regex]::Match([IO.File]::ReadAllText($setup), 'const string Version = "([^"]+)"').Groups[1].Value
 if (!$version) { throw 'Missing installer version.' }
 
-& (Join-Path $PSScriptRoot 'Build.ps1')
+$name = "RanceQuestSaveHelper-$version"
+$uninstaller = Join-Path $dist "$name-Uninstall.exe"
+& (Join-Path $PSScriptRoot 'Build.ps1') -UninstallerOutput $uninstaller
 & (Join-Path $PSScriptRoot 'BuildNative.ps1') -ToolDirectory $ToolDirectory -InputAin $InputAin -OutputAin $patched
 & node (Join-Path $PSScriptRoot 'MakeDelta.cjs') $InputAin $patched $delta
 if ($LASTEXITCODE -ne 0) { throw 'Could not assemble the native patch.' }
@@ -25,7 +27,6 @@ $installerSources = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'insta
     Select-Object -ExpandProperty FullName)
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $manifest = Join-Path $PSScriptRoot 'src\app.manifest'
-$name = "RanceQuestSaveHelper-$version"
 $exe = Join-Path $dist "$name-Setup.exe"
 $zip = Join-Path $dist "$name.zip"
 $readme = Join-Path $PSScriptRoot 'README.md'
@@ -40,7 +41,7 @@ $options = @(
 & $compiler @options @helperSources @installerSources
 if ($LASTEXITCODE -ne 0) { throw "Installer compiler exit code: $LASTEXITCODE" }
 
-Compress-Archive -LiteralPath $exe, $readme -DestinationPath $zip -Force
-Get-FileHash -LiteralPath $exe, $zip | ForEach-Object {
+Compress-Archive -LiteralPath $exe, $uninstaller, $readme -DestinationPath $zip -Force
+Get-FileHash -LiteralPath $exe, $uninstaller, $zip | ForEach-Object {
     '{0}  {1}' -f $_.Hash.ToLowerInvariant(), [IO.Path]::GetFileName($_.Path)
 } | Set-Content -LiteralPath (Join-Path $dist 'SHA256SUMS.txt') -Encoding ascii

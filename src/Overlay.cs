@@ -12,6 +12,7 @@ namespace RanceQuestSaveHelper
     internal sealed class HelperContext : ApplicationContext
     {
         private readonly SaveStore store;
+        private readonly InstallPaths paths;
         private readonly Game game;
         private readonly EventWaitHandle wake;
         private readonly EventWaitHandle stop;
@@ -34,25 +35,30 @@ namespace RanceQuestSaveHelper
         private DateTime closeDeadline;
         private GameState requestedClose;
         private bool acceptedClose;
-        private readonly string hiddenSessionPath = Path.Combine(InstallPaths.HelperDirectory, "hidden-game-session.txt");
         private string hiddenSession;
+        private bool permanentlyHidden;
+        private bool showDialogOpen;
         private DateTime waitForGameUntil = DateTime.UtcNow.AddSeconds(8);
         private int ticks;
 
-        public HelperContext(SaveStore store, Game game, EventWaitHandle wake, bool show, string importError,
-            EventWaitHandle stop = null, bool launchedWithGame = false)
+        public HelperContext(SaveStore store, InstallPaths paths, EventWaitHandle wake, string importError,
+            EventWaitHandle stop, bool launchedWithGame)
         {
             this.store = store;
-            this.game = game;
+            this.paths = paths;
+            game = new Game(paths.GameExe);
             this.wake = wake;
             this.stop = stop;
             this.launchedWithGame = launchedWithGame;
-            try { if (File.Exists(hiddenSessionPath)) hiddenSession = File.ReadAllText(hiddenSessionPath); }
+            permanentlyHidden = File.Exists(InstallPaths.HiddenPermanently);
+            try { if (File.Exists(InstallPaths.HiddenSession)) hiddenSession = File.ReadAllText(InstallPaths.HiddenSession); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
             panel = new SavePanel();
             panel.Toggle.Click += delegate { if (expanded) Collapse(); else Open(); };
+            panel.Uninstall.Click += delegate { if (afterClose == null) Run(() => EmbeddedUninstaller.Start(paths.Directory)); };
             panel.HideThisSession.Click += delegate { HideForSession(); };
+            panel.HidePermanently.Click += delegate { Run(HidePermanently); };
             panel.Launch.Click += delegate { Run(Launch); };
             panel.Undo.Click += delegate { Run(Undo); };
             panel.SelectionChanged += delegate { Refresh(); };
@@ -69,7 +75,7 @@ namespace RanceQuestSaveHelper
             menu.Items.Add("打开备份目录", null, delegate { Run(OpenBackups); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("退出助手", null, delegate { ExitThread(); });
-            tray = new NotifyIcon { Icon = SystemIcons.Application, Text = Program.Title, Visible = true, ContextMenuStrip = menu };
+            tray = new NotifyIcon { Icon = SystemIcons.Application, Text = Program.Title, Visible = !permanentlyHidden, ContextMenuStrip = menu };
             tray.MouseDoubleClick += delegate { Open(); };
 
             if (importError != null) SetFeedback(importError, true);
@@ -77,9 +83,10 @@ namespace RanceQuestSaveHelper
             interruptAtStart = ReadInterruptDate();
             timer = new Timer { Interval = current.Running ? 220 : 700 };
             timer.Tick += delegate { Tick(); };
-            if (show) Open();
+            if (!launchedWithGame && !permanentlyHidden) Open();
             else SyncWindow(false);
             timer.Start();
+            if (!launchedWithGame && permanentlyHidden) SynchronizationContext.Current.Post(delegate { OpenFromMain(); }, null);
         }
 
         private DateTime? ReadInterruptDate()
@@ -139,8 +146,9 @@ namespace RanceQuestSaveHelper
 
             int interval = current.Running || afterClose != null ? 220 : 700;
             if (timer.Interval != interval) timer.Interval = interval;
-            if (wake.WaitOne(0)) Open();
-            if (launchedWithGame && !current.Running && !keepOpen && afterClose == null && DateTime.UtcNow >= waitForGameUntil)
+            if (wake.WaitOne(0)) OpenFromMain();
+            if (launchedWithGame && !current.Running && !keepOpen && !showDialogOpen &&
+                afterClose == null && DateTime.UtcNow >= waitForGameUntil)
             {
                 ExitThread();
                 return;
@@ -162,7 +170,56 @@ namespace RanceQuestSaveHelper
 
         private bool HiddenFor(GameState state)
         {
-            return hiddenSession != null && state.Running && (state.Id == 0 || SessionKey(state) == hiddenSession);
+            return permanentlyHidden ||
+                (hiddenSession != null && state.Running && (state.Id == 0 || SessionKey(state) == hiddenSession));
+        }
+
+        private void OpenFromMain()
+        {
+            if (showDialogOpen) return;
+            if (!permanentlyHidden) { Open(); return; }
+            showDialogOpen = true;
+            try
+            {
+                if (!ShowHiddenOverlayDialog()) return;
+                File.Delete(InstallPaths.HiddenSession);
+                File.Delete(InstallPaths.HiddenPermanently);
+                hiddenSession = null;
+                permanentlyHidden = false;
+                tray.Visible = true;
+                Open();
+            }
+            catch (Exception error) { MessageBox.Show(error.Message, Program.Title, MessageBoxButtons.OK, MessageBoxIcon.Error); }
+            finally { showDialogOpen = false; }
+        }
+
+        private static bool ShowHiddenOverlayDialog()
+        {
+            using (var dialog = new Form
+            {
+                Text = Program.Title, Font = new Font("Microsoft YaHei UI", 9F),
+                AutoScaleDimensions = new SizeF(96, 96), AutoScaleMode = AutoScaleMode.Dpi,
+                ClientSize = new Size(326, 112), StartPosition = FormStartPosition.CenterScreen,
+                FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false
+            })
+            {
+                var message = new Label { Text = "悬浮窗已永久隐藏。点击「显示」重新启用。", AutoSize = true, Location = new Point(16, 20) };
+                var show = new Button { Text = "显示", DialogResult = DialogResult.OK, Bounds = new Rectangle(148, 63, 76, 30) };
+                var cancel = new Button { Text = "取消", DialogResult = DialogResult.Cancel, Bounds = new Rectangle(234, 63, 76, 30) };
+                dialog.Controls.AddRange(new Control[] { message, show, cancel });
+                dialog.AcceptButton = show;
+                dialog.CancelButton = cancel;
+                return dialog.ShowDialog() == DialogResult.OK;
+            }
+        }
+
+        private void HidePermanently()
+        {
+            if (afterClose != null) return;
+            using (File.Create(InstallPaths.HiddenPermanently)) { }
+            permanentlyHidden = true;
+            tray.Visible = false;
+            Collapse();
         }
 
         private static string SessionKey(GameState state)
@@ -176,7 +233,7 @@ namespace RanceQuestSaveHelper
             current = game.State();
             if (current.Id == 0) return;
             hiddenSession = SessionKey(current);
-            try { File.WriteAllText(hiddenSessionPath, hiddenSession); }
+            try { File.WriteAllText(InstallPaths.HiddenSession, hiddenSession); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
             Collapse();
@@ -268,6 +325,7 @@ namespace RanceQuestSaveHelper
                 var interrupt = store.LiveDate(SaveKind.Interrupt);
                 panel.State.Text = busy ? "正在切换存档" : current.Running ? "游戏运行中" : "游戏已退出";
                 panel.State.ForeColor = current.Running ? SavePanel.Mint : SavePanel.Secondary;
+                panel.Uninstall.Enabled = panel.HidePermanently.Enabled = !busy;
                 panel.HideThisSession.Enabled = current.Id != 0 && !busy;
                 panel.Source.Text = "普通档  " + Compact(ordinary) + "     中断档  " + Compact(interrupt);
                 bool sourceReady = panel.Kind == SaveKind.Normal ? ordinary.HasValue : interrupt.HasValue;

@@ -1,18 +1,15 @@
 using System;
-using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Reflection;
-using System.Runtime.InteropServices;
 using System.Text;
-using System.Threading;
 using System.Windows.Forms;
 
 namespace RanceQuestSaveHelper
 {
     internal sealed class Setup : Form
     {
-        internal const string Version = "1.2.0";
+        internal const string Version = "1.3.0";
         private readonly Label path;
         private readonly Label status;
         private readonly Button install;
@@ -81,28 +78,29 @@ namespace RanceQuestSaveHelper
             install.Enabled = restore.Enabled = false;
             try
             {
-                var paths = new InstallPaths(selected);
-                if (new Game(paths.EntryExe).State().Running || new Game(paths.SavedEngine).State().Running)
-                    throw new IOException("游戏正在运行。退出游戏后再安装或恢复。");
-
-                GameEntry.Validate(paths);
-                bool registered = IsRegistered(paths);
-                if (vanilla)
+                InstallRegistration.RunExclusive(delegate
                 {
-                    if (registered) StopWatcher();
-                    GamePatch.Restore(paths);
-                    GameEntry.Restore(paths);
-                    if (registered) Unregister();
-                    status.Text = "已恢复原版。各槽位的存档文件仍在。";
-                }
-                else
-                {
-                    StopWatcher();
-                    using (var delta = Resource("native-delta")) GamePatch.Apply(paths, delta);
-                    Register(paths);
-                    GameEntry.Install(paths, ResourceBytes("game-launcher"));
-                    status.Text = "安装完成。照常启动游戏，助手会随游戏打开。";
-                }
+                    var paths = new InstallPaths(selected);
+                    InstallRegistration.RequireGameClosed(paths);
+                    GameEntry.Validate(paths);
+                    bool registered = IsRegistered(paths);
+                    if (vanilla)
+                    {
+                        if (registered) InstallRegistration.StopWatcher();
+                        GamePatch.Restore(paths);
+                        GameEntry.Restore(paths);
+                        if (registered) InstallRegistration.RemoveRegistration();
+                        status.Text = "已恢复原版。各槽位的存档文件仍在。";
+                    }
+                    else
+                    {
+                        InstallRegistration.StopWatcher();
+                        using (var delta = Resource("native-delta")) GamePatch.Apply(paths, delta);
+                        Register(paths);
+                        GameEntry.Install(paths, ResourceBytes("game-launcher"));
+                        status.Text = "安装完成。照常启动游戏，助手会随游戏打开。";
+                    }
+                });
                 status.ForeColor = SavePanel.Mint;
             }
             catch (Exception error)
@@ -113,77 +111,20 @@ namespace RanceQuestSaveHelper
             finally { install.Enabled = restore.Enabled = true; }
         }
 
-        private static string InstalledHelper { get { return Path.Combine(InstallPaths.HelperDirectory, InstallPaths.HelperExeName); } }
-
         private static bool IsRegistered(InstallPaths paths)
         {
-            if (File.Exists(InstallPaths.Config))
-                return String.Equals(File.ReadAllText(InstallPaths.Config).Trim(), paths.Directory, StringComparison.OrdinalIgnoreCase);
-            return File.Exists(Path.Combine(paths.Directory, InstallPaths.MarkerName));
-        }
-
-        private static void StopWatcher()
-        {
-            EventWaitHandle stop;
-            if (EventWaitHandle.TryOpenExisting(InstallPaths.StopEvent, out stop))
-            {
-                using (stop) stop.Set();
-            }
-            foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(InstallPaths.HelperExeName)))
-            {
-                using (process)
-                {
-                    if (!String.Equals(Native.ImagePath(process.Id), InstalledHelper, StringComparison.OrdinalIgnoreCase)) continue;
-                    if (!process.WaitForExit(3500))
-                        throw new IOException("存读档助手仍在运行。请从系统托盘退出旧版助手后重试。");
-                }
-            }
+            string registered = InstallRegistration.RegisteredDirectory;
+            return registered != null ? String.Equals(registered, paths.Directory, StringComparison.OrdinalIgnoreCase) :
+                File.Exists(Path.Combine(paths.Directory, InstallPaths.MarkerName));
         }
 
         private static void Register(InstallPaths paths)
         {
             Directory.CreateDirectory(InstallPaths.HelperDirectory);
-            GamePatch.AtomicWrite(InstalledHelper, ResourceBytes("save-helper"));
+            GamePatch.AtomicWrite(InstallRegistration.InstalledHelper, ResourceBytes("save-helper"));
             GamePatch.AtomicWrite(InstallPaths.Config, Encoding.UTF8.GetBytes(paths.Directory));
-            UpdateShortcut(Environment.SpecialFolder.Startup, "--watch", true, null);
-            UpdateShortcut(Environment.SpecialFolder.DesktopDirectory, "", false, paths);
-        }
-
-        private static void Unregister()
-        {
-            UpdateShortcut(Environment.SpecialFolder.Startup, "--watch", true, null);
-            UpdateShortcut(Environment.SpecialFolder.DesktopDirectory, "", true, null);
-            File.Delete(InstallPaths.Config);
-            File.Delete(InstalledHelper);
-        }
-
-        private static void UpdateShortcut(Environment.SpecialFolder folder, string arguments, bool remove, InstallPaths paths)
-        {
-            string shortcut = Path.Combine(Environment.GetFolderPath(folder), InstallPaths.ShortcutName);
-            if (remove && !File.Exists(shortcut)) return;
-            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
-            dynamic link = null;
-            try
-            {
-                link = shell.CreateShortcut(shortcut);
-                if (remove)
-                {
-                    if (String.Equals((string)link.TargetPath, InstalledHelper, StringComparison.OrdinalIgnoreCase))
-                        File.Delete(shortcut);
-                    return;
-                }
-                link.TargetPath = InstalledHelper;
-                link.WorkingDirectory = InstallPaths.HelperDirectory;
-                link.Arguments = arguments;
-                link.IconLocation = paths.GameExe + ",0";
-                link.Description = Program.Title;
-                link.Save();
-            }
-            finally
-            {
-                if (link != null) Marshal.FinalReleaseComObject(link);
-                Marshal.FinalReleaseComObject(shell);
-            }
+            InstallRegistration.UpdateShortcut(Environment.SpecialFolder.Startup, null);
+            InstallRegistration.UpdateShortcut(Environment.SpecialFolder.DesktopDirectory, paths);
         }
 
         private static Stream Resource(string name)

@@ -39,7 +39,7 @@ namespace RanceQuestSaveHelper
                         if (File.Exists(Path.Combine(paths.Directory, InstallPaths.MarkerName))) store.EnableNative();
                     }
                     catch (Exception ex) { importError = "旧槽位导入失败。" + ex.Message; }
-                    using (var app = new HelperContext(store, new Game(paths.GameExe), wake, !watch, importError, stop, watch))
+                    using (var app = new HelperContext(store, paths, wake, importError, stop, watch))
                         Application.Run(app);
                 }
                 catch (Exception ex)

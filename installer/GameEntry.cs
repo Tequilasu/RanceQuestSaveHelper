@@ -8,12 +8,11 @@ namespace RanceQuestSaveHelper
     internal static class GameEntry
     {
         public const string OriginalHash = "1C12D377C047DB68E7BBA60CEF639657F06E6237724703BBD36BD495F723AEFC";
-        private const string ReceiptName = "RanceQuestSaveHelper.launcher";
 
         public static void Validate(InstallPaths paths)
         {
             string entryHash = File.Exists(paths.EntryExe) ? AinDelta.Hash(File.ReadAllBytes(paths.EntryExe)) : "";
-            string receipt = Path.Combine(paths.Directory, ReceiptName);
+            string receipt = Path.Combine(paths.Directory, InstallPaths.LauncherReceipt);
             bool saved = File.Exists(paths.SavedEngine);
             if (saved && AinDelta.Hash(File.ReadAllBytes(paths.SavedEngine)) != OriginalHash)
                 throw new IOException("原版程序的备份校验失败。");
@@ -29,7 +28,7 @@ namespace RanceQuestSaveHelper
                 GamePatch.AtomicWrite(paths.SavedEngine, File.ReadAllBytes(paths.EntryExe));
 
             string launcherHash = AinDelta.Hash(launcher);
-            string receipt = Path.Combine(paths.Directory, ReceiptName);
+            string receipt = Path.Combine(paths.Directory, InstallPaths.LauncherReceipt);
             string previous = File.Exists(paths.EntryExe) ? AinDelta.Hash(File.ReadAllBytes(paths.EntryExe)) : OriginalHash;
             GamePatch.AtomicWrite(receipt, Encoding.ASCII.GetBytes(previous + "\n" + launcherHash));
             GamePatch.AtomicWrite(paths.EntryExe, launcher);
@@ -39,7 +38,7 @@ namespace RanceQuestSaveHelper
         public static void Restore(InstallPaths paths)
         {
             Validate(paths);
-            string receipt = Path.Combine(paths.Directory, ReceiptName);
+            string receipt = Path.Combine(paths.Directory, InstallPaths.LauncherReceipt);
             if (!File.Exists(receipt)) return;
             if (File.Exists(paths.SavedEngine))
             {

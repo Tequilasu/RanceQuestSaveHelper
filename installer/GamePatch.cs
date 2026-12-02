@@ -31,24 +31,34 @@ namespace RanceQuestSaveHelper
 
         public static void Restore(InstallPaths paths)
         {
-            string currentHash = AinDelta.Hash(File.ReadAllBytes(paths.Ain));
-            bool wasPatched = currentHash != AinDelta.OriginalHash || File.Exists(Marker(paths));
-            if (currentHash != AinDelta.OriginalHash)
+            Restore(paths, OriginalForRestore(paths));
+        }
+
+        public static void Restore(InstallPaths paths, byte[] original)
+        {
+            if (original != null) AtomicWrite(paths.Ain, original);
+            if (original != null || File.Exists(Marker(paths)))
             {
-                if (!File.Exists(Backup(paths))) throw new IOException("找不到原版 AIN 备份。");
-                byte[] original = File.ReadAllBytes(Backup(paths));
-                if (AinDelta.Hash(original) != AinDelta.OriginalHash)
-                    throw new IOException("原版备份校验失败。");
-                if (!CanReplace(paths, currentHash))
-                    throw new IOException("游戏脚本和本助手的安装记录不匹配。");
-                AtomicWrite(paths.Ain, original);
+                if (Directory.Exists(paths.LiveSave))
+                {
+                    File.Delete(Path.Combine(paths.LiveSave, "rqs-boot-normal.flag"));
+                    File.Delete(Path.Combine(paths.LiveSave, "rqs-boot-interrupt.flag"));
+                }
+                File.Delete(Marker(paths));
             }
-            File.Delete(Marker(paths));
-            if (wasPatched && Directory.Exists(paths.LiveSave))
-            {
-                File.Delete(Path.Combine(paths.LiveSave, "rqs-boot-normal.flag"));
-                File.Delete(Path.Combine(paths.LiveSave, "rqs-boot-interrupt.flag"));
-            }
+        }
+
+        public static byte[] OriginalForRestore(InstallPaths paths)
+        {
+            string currentHash = File.Exists(paths.Ain) ? AinDelta.Hash(File.ReadAllBytes(paths.Ain)) : null;
+            if (currentHash == AinDelta.OriginalHash) return null;
+            if (!File.Exists(Backup(paths))) throw new IOException("找不到原版 AIN 备份。");
+            byte[] original = File.ReadAllBytes(Backup(paths));
+            if (AinDelta.Hash(original) != AinDelta.OriginalHash)
+                throw new IOException("原版备份校验失败。");
+            if (currentHash != null && !CanReplace(paths, currentHash))
+                throw new IOException("游戏脚本和本助手的安装记录不匹配。");
+            return original;
         }
 
         private static bool CanReplace(InstallPaths paths, string hash)

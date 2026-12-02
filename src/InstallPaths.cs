@@ -11,12 +11,15 @@ namespace RanceQuestSaveHelper
         public const string EngineName = "RanceQuest-original.exe";
         public const string HelperExeName = "RanceQuestSaveHelper.exe";
         public const string MarkerName = "RanceQuestSaveHelper.native";
+        public const string LauncherReceipt = "RanceQuestSaveHelper.launcher";
         public const string OriginalName = "RanceQuestSaveHelper-original.ain.bak";
         public const string ShortcutName = "兰斯8 存读档助手.lnk";
         public const string StopEvent = @"Local\RanceQuestSaveHelper.Stop";
         public static readonly string HelperDirectory = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RanceQuestSaveHelper");
         public static readonly string Config = Path.Combine(HelperDirectory, "game-path.txt");
+        public static readonly string HiddenSession = Path.Combine(HelperDirectory, "hidden-game-session.txt");
+        public static readonly string HiddenPermanently = Path.Combine(HelperDirectory, "overlay-hidden.flag");
 
         public readonly string Directory;
         public readonly string EntryExe;
